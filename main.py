@@ -4,7 +4,7 @@ import re
 import docx2txt
 import PyPDF2
 from collections import Counter
-
+from difflib import SequenceMatcher
 app = Flask(__name__, template_folder='.')
 app.config['UPLOAD_FOLDER'] = 'uploads/'
 app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024  # 100MB max
@@ -261,50 +261,175 @@ def parse_resume(text, filename=""):
 # RANKING ENGINE
 # Weights: Skills 50%, Experience 25%, Education 10%, Location 15%
 # ──────────────────────────────────────────────
-def calculate_score(candidate, jd_skills, preferred_location=""):
-    """Calculate weighted score for a candidate against job description."""
 
-    # --- Skills Score (50%) ---
-    if jd_skills:
-        candidate_skills_lower = [s.lower() for s in candidate["skills"] if s != "No skills detected"]
-        jd_skills_lower = [s.lower() for s in jd_skills]
-        matched = len(set(candidate_skills_lower) & set(jd_skills_lower))
-        skills_score = (matched / len(jd_skills_lower)) * 100 if jd_skills_lower else 0
+# --- Skill synonym/alias map (extend as needed) ---
+SKILL_ALIASES = {
+    "js": "javascript", "ts": "typescript", "py": "python",
+    "ml": "machine learning", "ai": "artificial intelligence",
+    "k8s": "kubernetes", "tf": "tensorflow", "cv": "computer vision",
+    "react.js": "react", "reactjs": "react", "node.js": "node",
+    "nodejs": "node", "vue.js": "vue", "vuejs": "vue",
+    "postgres": "postgresql", "mongo": "mongodb",
+}
+
+EDUCATION_WEIGHTS = {
+    "phd": 100, "doctorate": 100,
+    "master": 85,  "mba": 85,
+    "bachelor": 70, "be": 70, "btech": 70, "bs": 70,
+    "associate": 50, "diploma": 40,
+    "none": 0,
+}
+
+def normalize_skill(skill: str) -> str:
+    """Lowercase, strip punctuation, resolve aliases."""
+    s = skill.lower().strip()
+    s = re.sub(r"[.\-_/]", "", s)
+    return SKILL_ALIASES.get(s, s)
+
+def fuzzy_match(a: str, b: str, threshold: float = 0.82) -> bool:
+    """True if two skill strings are fuzzy-similar above threshold."""
+    return SequenceMatcher(None, a, b).ratio() >= threshold
+
+def skill_match_score(
+    candidate_skills: list[str],
+    jd_required: list[str],
+    jd_preferred: list[str] | None = None,
+) -> tuple[float, list[str], list[str]]:
+    """
+    Three-tier skill matching: exact > fuzzy > alias.
+    Required skills carry 70% weight, preferred 30%.
+    Returns (score_0_to_100, matched_required, matched_preferred).
+    """
+    jd_preferred = jd_preferred or []
+    c_norms = [normalize_skill(s) for s in candidate_skills if s != "No skills detected"]
+
+    def match_list(jd_list: list[str]) -> list[str]:
+        matched = []
+        for jd_skill in jd_list:
+            jd_n = normalize_skill(jd_skill)
+            # Tier 1: exact normalized match
+            if jd_n in c_norms:
+                matched.append(jd_skill)
+                continue
+            # Tier 2: fuzzy match
+            if any(fuzzy_match(jd_n, c) for c in c_norms):
+                matched.append(jd_skill)
+                continue
+            # Tier 3: substring containment  (e.g. "aws lambda" ⊂ "aws")
+            if any(jd_n in c or c in jd_n for c in c_norms):
+                matched.append(jd_skill)
+        return matched
+
+    matched_req  = match_list(jd_required)
+    matched_pref = match_list(jd_preferred)
+
+    req_score  = (len(matched_req)  / len(jd_required))  * 100 if jd_required  else 100
+    pref_score = (len(matched_pref) / len(jd_preferred)) * 100 if jd_preferred else 100
+
+    # Hard gate: if candidate matches <30% of required skills, cap total at 40
+    if jd_required and (len(matched_req) / len(jd_required)) < 0.30:
+        combined = min(req_score * 0.70 + pref_score * 0.30, 40.0)
     else:
-        skills_score = 0
+        combined = req_score * 0.70 + pref_score * 0.30
 
-    # --- Experience Score (25%) ---
-    exp = candidate["experience"]
-    experience_score = min(exp / 10.0, 1.0) * 100  # Cap at 10 years = 100
+    # Bonus: extra skills beyond JD (up to +5 points, rewards versatility)
+    extra = len(c_norms) - len(matched_req) - len(matched_pref)
+    bonus = min(extra * 0.5, 5.0)
 
-    # --- Education Score (10%) ---
-    education_score = candidate["education_score"]
+    return min(combined + bonus, 100.0), matched_req, matched_pref
 
-    # --- Location Score (15%) ---
-    location_score = 0
-    if preferred_location:
-        if candidate["location"].lower() == preferred_location.lower():
-            location_score = 100
-        elif candidate["location"] == "Not Specified":
-            location_score = 20  # Give a small score for unspecified
-    else:
-        location_score = 50  # No preference = neutral
+def experience_score(years: float, jd_min_years: float = 0.0) -> float:
+    """
+    Logarithmic curve — diminishing returns after ~5 yrs.
+    Penalizes under-qualified; no cliff-edge at 10.
+    Score peaks ~95 around 12+ years.
+    """
+    import math
+    if years <= 0:
+        return 0.0
+    raw = 28.0 * math.log1p(years)          # log1p(x) = ln(x+1)
+    raw = min(raw, 95.0)
 
-    # Weighted total
+    # Under-experience penalty: ramp up from 0 → full score over [0, jd_min_years]
+    if jd_min_years > 0 and years < jd_min_years:
+        penalty_factor = years / jd_min_years   # 0.0 → 1.0
+        raw *= penalty_factor
+
+    return round(raw, 1)
+
+def education_score(edu_level: str) -> float:
+    """Map education label to 0–100, with partial-string fallback."""
+    edu = edu_level.lower().strip()
+    for key, val in EDUCATION_WEIGHTS.items():
+        if key in edu:
+            return float(val)
+    return 30.0   # unknown → modest default, not zero
+
+def location_score(candidate_loc: str, preferred_loc: str) -> float:
+    """
+    Graduated location match:
+      exact city   → 100
+      same region  → 65   (detected via shared tokens)
+      unspecified  → 30   (don't penalise missing data heavily)
+      no preference→ 50   (neutral)
+      mismatch     → 10   (small non-zero; remote work is common)
+    """
+    if not preferred_loc:
+        return 50.0
+    if candidate_loc == "Not Specified":
+        return 30.0
+
+    c, p = candidate_loc.lower().strip(), preferred_loc.lower().strip()
+    if c == p:
+        return 100.0
+
+    # Partial region match — share ≥1 meaningful token (city, state, country)
+    c_tokens = set(re.split(r"[\s,/]+", c)) - {""}
+    p_tokens = set(re.split(r"[\s,/]+", p)) - {""}
+    if c_tokens & p_tokens:
+        return 65.0
+
+    return 10.0   # different location, but remote-work buffer
+
+def calculate_score(
+    candidate: dict,
+    jd_required_skills: list[str],
+    jd_preferred_skills: list[str] | None = None,
+    preferred_location: str = "",
+    jd_min_years: float = 0.0,
+) -> dict:
+    """
+    Weighted candidate scoring.
+
+    Weights
+    -------
+    Skills      50 %  (required 70 % + preferred 30 % of this bucket)
+    Experience  25 %  (logarithmic, penalises under-qualified)
+    Education   10 %
+    Location    15 %  (graduated, not binary)
+    """
+    sk_score, matched_req, matched_pref = skill_match_score(
+        candidate["skills"], jd_required_skills, jd_preferred_skills
+    )
+    exp_sc  = experience_score(candidate["experience"], jd_min_years)
+    edu_sc  = education_score(candidate.get("education", ""))
+    loc_sc  = location_score(candidate.get("location", "Not Specified"), preferred_location)
+
     total = (
-        skills_score * 0.50 +
-        experience_score * 0.25 +
-        education_score * 0.10 +
-        location_score * 0.15
+        sk_score * 0.50 +
+        exp_sc   * 0.25 +
+        edu_sc   * 0.10 +
+        loc_sc   * 0.15
     )
 
     return {
-        "total": round(total, 1),
-        "skills_score": round(skills_score, 1),
-        "experience_score": round(experience_score, 1),
-        "education_score": round(education_score, 1),
-        "location_score": round(location_score, 1),
-        "matched_skills": [s for s in candidate["skills"] if s != "No skills detected" and s.lower() in [j.lower() for j in jd_skills]] if jd_skills else [],
+        "total":            round(total,   1),
+        "skills_score":     round(sk_score, 1),
+        "experience_score": round(exp_sc,   1),
+        "education_score":  round(edu_sc,   1),
+        "location_score":   round(loc_sc,   1),
+        "matched_required":  matched_req,
+        "matched_preferred": matched_pref,
     }
 
 def extract_jd_skills(job_description):
@@ -351,7 +476,12 @@ def matcher():
             # Parse resume
             candidate = parse_resume(text, resume_file.filename)
             # Calculate score
-            score_data = calculate_score(candidate, jd_skills, preferred_location)
+            score_data = calculate_score(
+                candidate=candidate,
+                jd_required_skills=jd_skills,
+                preferred_location=preferred_location
+            )
+            score_data["matched_skills"] = score_data.pop("matched_required", [])
             candidate.update(score_data)
             candidates.append(candidate)
 
@@ -377,4 +507,4 @@ def matcher():
 if __name__ == '__main__':
     if not os.path.exists(app.config['UPLOAD_FOLDER']):
         os.makedirs(app.config['UPLOAD_FOLDER'])
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=True, host='0.0.0.0', port=5001)
