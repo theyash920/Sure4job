@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Resume Ranking & Parsing System | Sure4Job</title>
+    <meta name="description"
+        content="AI-powered resume ranking system that analyzes and ranks candidates based on skills, experience, education, and location match.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* ── RESET & BASE ── */
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg-primary: #0a0e1a;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.8);
+            --bg-glass: rgba(255, 255, 255, 0.03);
+            --border: rgba(255, 255, 255, 0.08);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent: #6366f1;
+            --accent-light: #818cf8;
+            --accent-glow: rgba(99, 102, 241, 0.3);
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --info: #3b82f6;
+            --gradient-1: linear-gradient(135deg, #6366f1, #8b5cf6, #a855f7);
+            --gradient-2: linear-gradient(135deg, #0a0e1a 0%, #1a1f36 50%, #0a0e1a 100%);
+            --radius: 16px;
+            --radius-sm: 10px;
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--gradient-2);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        /* ── ANIMATED BG ── */
+        body::before {
+            content: '';
+            position: fixed;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle at 20% 50%, rgba(99, 102, 241, 0.08) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(139, 92, 246, 0.06) 0%, transparent 50%),
+                radial-gradient(circle at 40% 80%, rgba(168, 85, 247, 0.04) 0%, transparent 50%);
+            animation: bgShift 20s ease-in-out infinite alternate;
+            z-index: -1;
+        }
+
+        @keyframes bgShift {
+            0% {
+                transform: translate(0, 0) rotate(0deg);
+            }
+
+            100% {
+                transform: translate(-5%, -5%) rotate(3deg);
+            }
+        }
+
+        /* ── HEADER ── */
+        .header {
+            text-align: center;
+            padding: 48px 24px 32px;
+            position: relative;
+        }
+
+        .header-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--accent-glow);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            border-radius: 50px;
+            padding: 6px 18px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--accent-light);
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            margin-bottom: 16px;
+        }
+
+        .header h1 {
+            font-size: clamp(1.8rem, 4vw, 2.8rem);
+            font-weight: 800;
+            background: var(--gradient-1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+            letter-spacing: -0.5px;
+        }
+
+        .header p {
+            color: var(--text-secondary);
+            font-size: 1rem;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        /* ── CONTAINER ── */
+        .container {
+            max-width: 1280px;
+            margin: 0 auto;
+            padding: 0 24px 60px;
+        }
+
+        /* ── CARD ── */
+        .card {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 32px;
+            margin-bottom: 28px;
+            box-shadow: var(--shadow);
+            transition: border-color 0.3s;
+        }
+
+        .card:hover {
+            border-color: rgba(99, 102, 241, 0.2);
+        }
+
+        .card-title {
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-title i {
+            color: var(--accent-light);
+            font-size: 1.1rem;
+        }
+
+        /* ── FORM ── */
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .form-group.full-width {
+            grid-column: 1 / -1;
+        }
+
+        label {
+            font-weight: 600;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        textarea,
+        input[type="text"] {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 14px 16px;
+            color: var(--text-primary);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.92rem;
+            resize: vertical;
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+
+        textarea:focus,
+        input[type="text"]:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        textarea {
+            min-height: 140px;
+        }
+
+        /* ── FILE UPLOAD ── */
+        .file-upload-zone {
+            border: 2px dashed rgba(99, 102, 241, 0.3);
+            border-radius: var(--radius-sm);
+            padding: 36px 24px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: rgba(99, 102, 241, 0.03);
+            position: relative;
+        }
+
+        .file-upload-zone:hover {
+            border-color: var(--accent);
+            background: rgba(99, 102, 241, 0.06);
+        }
+
+        .file-upload-zone.dragover {
+            border-color: var(--accent-light);
+            background: rgba(99, 102, 241, 0.1);
+            transform: scale(1.01);
+        }
+
+        .file-upload-zone i {
+            font-size: 2.2rem;
+            color: var(--accent-light);
+            margin-bottom: 12px;
+        }
+
+        .file-upload-zone p {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .file-upload-zone .file-types {
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            margin-top: 6px;
+        }
+
+        .file-upload-zone input[type="file"] {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        #file-list {
+            margin-top: 12px;
+            font-size: 0.82rem;
+            color: var(--success);
+        }
+
+        /* ── BUTTON ── */
+        .btn-primary {
+            background: var(--gradient-1);
+            color: #fff;
+            border: none;
+            border-radius: var(--radius-sm);
+            padding: 15px 40px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s;
+            letter-spacing: 0.5px;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 4px 20px var(--accent-glow);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(99, 102, 241, 0.4);
+        }
+
+        .btn-primary:active {
+            transform: translateY(0);
+        }
+
+        /* ── STATS BAR ── */
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+            text-align: center;
+            transition: transform 0.3s, border-color 0.3s;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(99, 102, 241, 0.3);
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 800;
+            background: var(--gradient-1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-top: 4px;
+        }
+
+        /* ── JD SKILLS ── */
+        .jd-skills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        .jd-skill-tag {
+            background: rgba(99, 102, 241, 0.15);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            color: var(--accent-light);
+            padding: 4px 14px;
+            border-radius: 50px;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+
+        /* ── RANKING TABLE ── */
+        .table-wrapper {
+            overflow-x: auto;
+            border-radius: var(--radius);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+
+        thead th {
+            background: rgba(99, 102, 241, 0.1);
+            padding: 14px 16px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-secondary);
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+
+        thead th:first-child {
+            border-radius: var(--radius-sm) 0 0 0;
+        }
+
+        thead th:last-child {
+            border-radius: 0 var(--radius-sm) 0 0;
+        }
+
+        tbody tr {
+            transition: background 0.2s;
+        }
+
+        tbody tr:hover {
+            background: rgba(99, 102, 241, 0.05);
+        }
+
+        tbody td {
+            padding: 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            font-size: 0.9rem;
+            vertical-align: middle;
+        }
+
+        /* Rank badge */
+        .rank-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            font-weight: 800;
+            font-size: 0.9rem;
+        }
+
+        .rank-1 {
+            background: linear-gradient(135deg, #f59e0b, #fbbf24);
+            color: #000;
+            box-shadow: 0 0 16px rgba(245, 158, 11, 0.4);
+        }
+
+        .rank-2 {
+            background: linear-gradient(135deg, #94a3b8, #cbd5e1);
+            color: #000;
+            box-shadow: 0 0 12px rgba(148, 163, 184, 0.3);
+        }
+
+        .rank-3 {
+            background: linear-gradient(135deg, #b45309, #d97706);
+            color: #fff;
+            box-shadow: 0 0 12px rgba(180, 83, 9, 0.3);
+        }
+
+        .rank-other {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-secondary);
+        }
+
+        /* Candidate name */
+        .candidate-name {
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .candidate-file {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        /* Skill tags */
+        .skill-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            max-width: 300px;
+        }
+
+        .skill-tag {
+            padding: 3px 10px;
+            border-radius: 50px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .skill-matched {
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            color: var(--success);
+        }
+
+        .skill-other {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--text-muted);
+        }
+
+        /* Score bar */
+        .score-cell {
+            min-width: 120px;
+        }
+
+        .score-value {
+            font-weight: 800;
+            font-size: 1.1rem;
+            margin-bottom: 4px;
+        }
+
+        .score-bar {
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.06);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .score-fill {
+            height: 100%;
+            border-radius: 10px;
+            transition: width 1s ease;
+        }
+
+        .score-high {
+            color: var(--success);
+        }
+
+        .score-high .score-fill {
+            background: linear-gradient(90deg, #10b981, #34d399);
+        }
+
+        .score-mid {
+            color: var(--warning);
+        }
+
+        .score-mid .score-fill {
+            background: linear-gradient(90deg, #f59e0b, #fbbf24);
+        }
+
+        .score-low {
+            color: var(--danger);
+        }
+
+        .score-low .score-fill {
+            background: linear-gradient(90deg, #ef4444, #f87171);
+        }
+
+        /* ── CANDIDATE DETAILS ── */
+        .detail-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .detail-row i {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            width: 14px;
+        }
+
+        /* ── WEIGHT INFO ── */
+        .weight-info {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+        }
+
+        .weight-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .weight-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .w-skills {
+            background: var(--accent);
+        }
+
+        .w-exp {
+            background: var(--info);
+        }
+
+        .w-edu {
+            background: var(--success);
+        }
+
+        .w-loc {
+            background: var(--warning);
+        }
+
+        /* ── LOADING OVERLAY ── */
+        .loading-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(10, 14, 26, 0.85);
+            backdrop-filter: blur(8px);
+            z-index: 9999;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .loading-overlay.active {
+            display: flex;
+        }
+
+        .loader {
+            width: 56px;
+            height: 56px;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .loading-text {
+            color: var(--text-secondary);
+            font-weight: 600;
+            font-size: 1rem;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        /* ── EMPTY STATE ── */
+        .empty-state {
+            text-align: center;
+            padding: 60px 24px;
+            color: var(--text-muted);
+        }
+
+        .empty-state i {
+            font-size: 3rem;
+            margin-bottom: 16px;
+            color: var(--accent);
+            opacity: 0.4;
+        }
+
+        .empty-state h3 {
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        /* ── FOOTER ── */
+        .footer {
+            text-align: center;
+            padding: 32px 24px;
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            border-top: 1px solid var(--border);
+            margin-top: 40px;
+        }
+
+        /* ── RESPONSIVE ── */
+        @media (max-width: 768px) {
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .stats-bar {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            .header {
+                padding: 32px 16px 24px;
+            }
+
+            .card {
+                padding: 20px;
+            }
+        }
+
+        /* ── FADE-IN ANIMATION ── */
+        .fade-in {
+            animation: fadeInUp 0.6s ease forwards;
+            opacity: 0;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .delay-1 {
+            animation-delay: 0.1s;
+        }
+
+        .delay-2 {
+            animation-delay: 0.2s;
+        }
+
+        .delay-3 {
+            animation-delay: 0.3s;
+        }
+
+        .delay-4 {
+            animation-delay: 0.4s;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loader"></div>
+        <div class="loading-text">Analyzing Resumes...</div>
+    </div>
+
+    <!-- Header -->
+    <header class="header fade-in">
+        <div class="header-badge">
+            <i class="fas fa-robot"></i>
+            Sure4Job — Technical Assignment
+        </div>
+        <h1>AI Resume Ranking & Parsing System</h1>
+        <p>Upload resumes, enter a job description, and let the AI rank candidates by skills, experience, education &
+            location match.</p>
+    </header>
+
+    <div class="container">
+
+        <!-- Input Form -->
+        <div class="card fade-in delay-1">
+            <div class="card-title"><i class="fas fa-upload"></i> Upload & Analyze</div>
+            <form method="POST" action="/matcher" enctype="multipart/form-data" id="analyzeForm">
+                <div class="form-grid">
+                    <div class="form-group full-width">
+                        <label for="job_description"><i class="fas fa-briefcase"></i> Job Description</label>
+                        <textarea id="job_description" name="job_description"
+                            placeholder="e.g. Looking for a Python Developer with experience in Django, REST APIs, SQL databases, AWS, and Docker. Must have 3+ years of experience. Location: Bangalore."
+                            required></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="preferred_location"><i class="fas fa-map-marker-alt"></i> Preferred Location
+                            (Optional)</label>
+                        <input type="text" id="preferred_location" name="preferred_location"
+                            placeholder="e.g. Bangalore, Mumbai, Remote"
+                            value="">
+                    </div>
+                    <div class="form-group">
+                        <label>Resume Files</label>
+                        <div class="file-upload-zone" id="dropZone">
+                            <i class="fas fa-cloud-upload-alt"></i>
+                            <p>Drag & drop resumes or <strong>click to browse</strong></p>
+                            <div class="file-types">Supports PDF, DOCX, TXT — Upload 5-100 files</div>
+                            <input type="file" id="resumes" name="resumes" multiple required accept=".pdf,.docx,.txt">
+                            <div id="file-list"></div>
+                        </div>
+                    </div>
+                </div>
+                <div style="text-align: center; margin-top: 28px;">
+                    <button type="submit" class="btn-primary" id="submitBtn">
+                        <i class="fas fa-search-plus"></i> Analyze Resumes
+                    </button>
+                </div>
+
+                <!-- Weight Info -->
+                <div class="weight-info">
+                    <div class="weight-item">
+                        <div class="weight-dot w-skills"></div>Skills Match — 50%
+                    </div>
+                    <div class="weight-item">
+                        <div class="weight-dot w-exp"></div>Experience — 25%
+                    </div>
+                    <div class="weight-item">
+                        <div class="weight-dot w-edu"></div>Education — 10%
+                    </div>
+                    <div class="weight-item">
+                        <div class="weight-dot w-loc"></div>Location — 15%
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        
+
+        
+        <!-- Empty State -->
+        <div class="card fade-in delay-2">
+            <div class="empty-state">
+                <i class="fas fa-users"></i>
+                <h3>No Candidates Analyzed Yet</h3>
+                <p>Upload resumes and enter a job description above to get started.</p>
+            </div>
+        </div>
+        
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <p><i class="fas fa-robot"></i> AI Resume Ranking & Parsing System — Sure4Job Technical Assignment</p>
+        <p style="margin-top: 4px;">No external APIs used. All parsing performed locally with PyPDF2, docx2txt & regex.
+        </p>
+    </footer>
+
+    <script>
+        // File upload interaction
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('resumes');
+        const fileList = document.getElementById('file-list');
+
+        fileInput.addEventListener('change', () => {
+            const files = fileInput.files;
+            if (files.length > 0) {
+                fileList.innerHTML = `<i class="fas fa-check-circle"></i> ${files.length} file(s) selected`;
+            } else {
+                fileList.innerHTML = '';
+            }
+        });
+
+        ['dragenter', 'dragover'].forEach(e => {
+            dropZone.addEventListener(e, (ev) => {
+                ev.preventDefault();
+                dropZone.classList.add('dragover');
+            });
+        });
+        ['dragleave', 'drop'].forEach(e => {
+            dropZone.addEventListener(e, (ev) => {
+                ev.preventDefault();
+                dropZone.classList.remove('dragover');
+            });
+        });
+
+        // Loading overlay on submit
+        document.getElementById('analyzeForm').addEventListener('submit', () => {
+            document.getElementById('loadingOverlay').classList.add('active');
+        });
+    </script>
+</body>
+
+</html>
