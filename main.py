@@ -447,7 +447,7 @@ def extract_jd_skills(job_description):
 # ──────────────────────────────────────────────
 @app.route("/")
 def matchresume():
-    return render_template('matchresume.html')
+    return render_template('index.html')
 
 @app.route('/matcher', methods=['POST'])
 def matcher():
@@ -457,7 +457,7 @@ def matcher():
         resume_files = request.files.getlist('resumes')
 
         if not resume_files or not job_description.strip():
-            return render_template('matchresume.html',
+            return render_template('index.html',
                                    message="Please upload resumes and enter a job description.")
 
         # Extract skills from JD
@@ -492,7 +492,7 @@ def matcher():
         for i, c in enumerate(candidates):
             c['rank'] = i + 1
 
-        return render_template('matchresume.html',
+        return render_template('index.html',
                                candidates=candidates,
                                jd_skills=jd_skills,
                                job_description=job_description,
@@ -502,7 +502,7 @@ def matcher():
                                top_candidate=candidates[0]['name'] if candidates else "N/A",
                                top_score=candidates[0]['total'] if candidates else 0)
 
-    return render_template('matchresume.html')
+    return render_template('index.html')
 
 if __name__ == '__main__':
     if not os.path.exists(app.config['UPLOAD_FOLDER']):
